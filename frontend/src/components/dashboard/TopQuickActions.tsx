@@ -34,22 +34,34 @@ interface TopQuickActionsProps {
 const TopQuickActions: FC<TopQuickActionsProps> = () => {
   const { notifications, markAsRead } = useNotification();
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ top: 0, left: 0 });
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
   // hitung notifikasi unread
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  // Update position saat dropdown dibuka
+  // Tutup dropdown saat klik di luar
   useEffect(() => {
-    if (open && buttonRef.current) {
-      const rect = buttonRef.current.getBoundingClientRect();
-      setPosition({
-        top: rect.bottom + 8,
-        left: rect.left
-      });
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        open &&
+        dropdownRef.current &&
+        buttonRef.current &&
+        !dropdownRef.current.contains(event.target as Node) &&
+        !buttonRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+
+    if (open) {
+      document.addEventListener("mousedown", handleClickOutside);
     }
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
   }, [open]);
 
   const handleClick = (n: any) => {
@@ -68,51 +80,64 @@ const TopQuickActions: FC<TopQuickActionsProps> = () => {
   };
 
   return (
-    <div className="flex flex-col sm:flex-row gap-3 relative z-[9999]">
+    <div className="flex flex-col sm:flex-row gap-3 relative w-full sm:w-auto">
       {/* Tombol Notification */}
-      <ActionCard
-        ref={buttonRef}
-        title="Notification"
-        icon={
-          <svg viewBox="0 0 24 24" className="w-5 h-5">
-            <path d="M12 22a2 2 0 0 0 2-2H10a2 2 0 0 0 2 2Zm6-6V11a6 6 0 1 0-12 0v5L4 18v1h16v-1l-2-2Z" />
-          </svg>
-        }
-        badgeCount={unreadCount}
-        onClick={() => setOpen(!open)}
-      />
+      <div className="relative">
+        <ActionCard
+          ref={buttonRef}
+          title="Notification"
+          icon={
+            <svg viewBox="0 0 24 24" className="w-5 h-5">
+              <path d="M12 22a2 2 0 0 0 2-2H10a2 2 0 0 0 2 2Zm6-6V11a6 6 0 1 0-12 0v5L4 18v1h16v-1l-2-2Z" />
+            </svg>
+          }
+          badgeCount={unreadCount}
+          onClick={() => setOpen(!open)}
+        />
 
-      {/* Dropdown daftar notifikasi */}
-      {open && (
-        <>
-          {/* Backdrop untuk memastikan dropdown di atas semua elemen */}
-          <div className="fixed inset-0 z-[9998]" onClick={() => setOpen(false)} />
+        {/* Dropdown daftar notifikasi - tanpa backdrop, hanya popup biasa */}
+        {open && (
           <div 
-            className="fixed bg-white shadow-lg rounded-lg space-y-2 max-h-40 overflow-y-auto pr-1 w-72 z-[9999] p-3"
-            style={{
-              top: `${position.top}px`,
-              left: `${position.left}px`
-            }}
+            ref={dropdownRef}
+            className="absolute top-0 right-full mr-3 bg-white dark:bg-gray-800 shadow-2xl rounded-2xl space-y-2 max-h-[70vh] overflow-y-auto z-50 p-4 border border-gray-200 dark:border-gray-700 w-[calc(100vw-2rem)] sm:w-80"
           >
-          <h3 className="font-semibold mb-2 text-sm">Pemberitahuan</h3>
-          {notifications.length === 0 ? (
-            <p className="text-gray-500 text-xs">Belum ada notifikasi</p>
-          ) : (
-            <ul className="space-y-2">
-              {[...notifications].reverse().map((n) => (
-                <NotificationItem
-                  key={n.id}
-                  id={n.id}
-                  message={n.message}
-                  read={n.read}
-                  onClick={() => handleClick(n)}
-                />
-              ))}
-            </ul>
-          )}
+            <div className="flex items-center justify-between mb-3 pb-3 border-b border-gray-200 dark:border-gray-700">
+              <h3 className="font-semibold text-sm sm:text-base text-gray-900 dark:text-white">Pemberitahuan</h3>
+              <button
+                onClick={() => setOpen(false)}
+                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                aria-label="Tutup notifikasi"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            {notifications.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-8">
+                <div className="w-12 h-12 bg-gray-100 dark:bg-gray-700 rounded-full flex items-center justify-center mb-3">
+                  <svg className="w-6 h-6 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                  </svg>
+                </div>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Belum ada notifikasi</p>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {[...notifications].reverse().map((n) => (
+                  <NotificationItem
+                    key={n.id}
+                    id={n.id}
+                    message={n.message}
+                    read={n.read}
+                    onClick={() => handleClick(n)}
+                  />
+                ))}
+              </ul>
+            )}
           </div>
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 };

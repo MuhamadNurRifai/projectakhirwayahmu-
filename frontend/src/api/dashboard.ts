@@ -21,3 +21,6 @@ export interface DashboardStatistics {
 
 export const getDashboardStatistics = (filter: 'all' | 'day' | 'month' | 'year' = 'all') => 
   axios.get<DashboardStatistics>(`/dashboard/statistics?filter=${filter}`);
+
+
+

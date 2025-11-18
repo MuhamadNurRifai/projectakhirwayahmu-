@@ -30,6 +30,8 @@ export type Task = {
   priority?: "low" | "medium" | "high";
   assignee?: { id: number; name: string; role: string } | null;
   category?: string | null;
+  created_at?: string;
+  updated_at?: string;
 };
 export type Assignment = { userId: number; projectId: number };
 export type TimeLog = { id: number; taskId: number; userId: number; minutes: number; date: string };

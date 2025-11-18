@@ -105,20 +105,25 @@ class TaskController extends Controller
         ]);
 
         // Jika bukan admin, tapi dia adalah assignee, boleh ubah status dan deskripsi
-        if ($user->role !== 'admin' && $user->id === $task->assigned_to) {
+        if ($user->role !== 'admin' && $user->role !== 'customer_service' && $user->id === $task->assigned_to) {
+            // Hapus category dari data jika ada (keamanan tambahan)
+            unset($data['category']);
             $allowedFields = array_intersect_key($data, array_flip(['status', 'description']));
             \Log::info('User updating task with allowed fields:', $allowedFields);
             $task->update($allowedFields);
             return response()->json($task);
         }
 
-        // Admin atau CS bisa ubah semua field
+        // Admin atau CS bisa ubah semua field termasuk category
         if (in_array($user->role, ['admin', 'customer_service'])) {
             \Log::info('Updating task with data:', $data);
             $task->update($data);
             \Log::info('Task updated successfully');
             return response()->json($task);
         }
+        
+        // Jika user bukan admin/CS dan bukan assignee, hapus category dari data
+        unset($data['category']);
 
         return response()->json(['message' => 'Unauthorized'], 403);
     }

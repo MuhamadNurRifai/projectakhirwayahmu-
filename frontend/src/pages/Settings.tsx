@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/useAuth";
 import { useTheme } from "@/contexts/ThemeContext";
 
@@ -7,6 +7,7 @@ const Settings = () => {
   const { theme, setTheme } = useTheme();
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+  const [profilePhoto, setProfilePhoto] = useState<string | null>(null);
 
   // Handle theme change
   const handleThemeChange = (newTheme: 'light' | 'dark') => {
@@ -82,6 +83,274 @@ const Settings = () => {
     }
   };
 
+  // Load profile photo on mount and when user changes
+  useEffect(() => {
+    if (!user) {
+      setProfilePhoto(null);
+      return;
+    }
+
+    // Try to get user ID from different possible fields
+    const userId = user.id || (user as any).user_id || (user as any)._id || String(user.email) || 'default';
+    
+    if (userId) {
+      const storageKey = `profile_photo_${userId}`;
+      const storedPhoto = localStorage.getItem(storageKey);
+      
+      if (storedPhoto) {
+        setProfilePhoto(storedPhoto);
+      } else {
+        // Clear photo if no stored photo found
+        setProfilePhoto(null);
+      }
+    } else {
+      setProfilePhoto(null);
+    }
+  }, [user]);
+
+  // Compress and resize image
+  const compressImage = (file: File, maxWidth: number = 600, maxHeight: number = 600, quality: number = 0.7): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            // Calculate new dimensions
+            let width = img.width;
+            let height = img.height;
+            const aspectRatio = width / height;
+
+            if (width > height) {
+              if (width > maxWidth) {
+                width = maxWidth;
+                height = width / aspectRatio;
+              }
+            } else {
+              if (height > maxHeight) {
+                height = maxHeight;
+                width = height * aspectRatio;
+              }
+            }
+
+            // Ensure dimensions are integers
+            width = Math.floor(width);
+            height = Math.floor(height);
+
+            // Create canvas
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+
+            if (!ctx) {
+              reject(new Error('Failed to get canvas context'));
+              return;
+            }
+
+            // Enable image smoothing for better quality
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+
+            // Draw and compress
+            ctx.drawImage(img, 0, 0, width, height);
+            
+            // Convert to base64 with compression, try different quality levels
+            const maxSize = 1.5 * 1024 * 1024; // 1.5MB limit (safer for localStorage)
+            let currentQuality = quality;
+            let compressedDataUrl = canvas.toDataURL('image/jpeg', currentQuality);
+            
+            // If still too large, reduce quality further
+            while (compressedDataUrl.length > maxSize && currentQuality > 0.4) {
+              currentQuality -= 0.05;
+              compressedDataUrl = canvas.toDataURL('image/jpeg', currentQuality);
+            }
+            
+            // If still too large, reduce dimensions further
+            if (compressedDataUrl.length > maxSize) {
+              let scaleFactor = 0.8;
+              let attempts = 0;
+              const maxAttempts = 3;
+              
+              while (compressedDataUrl.length > maxSize && attempts < maxAttempts) {
+                width = Math.floor(width * scaleFactor);
+                height = Math.floor(height * scaleFactor);
+                canvas.width = width;
+                canvas.height = height;
+                ctx.drawImage(img, 0, 0, width, height);
+                currentQuality = 0.6;
+                compressedDataUrl = canvas.toDataURL('image/jpeg', currentQuality);
+                
+                // Try reducing quality again
+                while (compressedDataUrl.length > maxSize && currentQuality > 0.4) {
+                  currentQuality -= 0.05;
+                  compressedDataUrl = canvas.toDataURL('image/jpeg', currentQuality);
+                }
+                
+                scaleFactor = 0.9;
+                attempts++;
+              }
+            }
+            
+            // Final check - if still too large, reject
+            if (compressedDataUrl.length > 2 * 1024 * 1024) {
+              reject(new Error(`Foto terlalu besar setelah kompresi (${Math.round(compressedDataUrl.length / 1024)}KB). Silakan gunakan foto yang lebih kecil.`));
+              return;
+            }
+            
+            resolve(compressedDataUrl);
+          } catch (error) {
+            reject(error instanceof Error ? error : new Error('Failed to compress image'));
+          }
+        };
+        img.onerror = () => {
+          reject(new Error('Failed to load image'));
+        };
+        img.src = e.target?.result as string;
+      };
+      reader.onerror = () => {
+        reject(new Error('Failed to read file'));
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Handle profile photo upload
+  const handleProfilePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    // Validate file type
+    if (!file.type.startsWith('image/')) {
+      showToastNotification("File harus berupa gambar!");
+      return;
+    }
+
+    // Validate initial file size (max 10MB before compression)
+    if (file.size > 10 * 1024 * 1024) {
+      showToastNotification("Ukuran file maksimal 10MB sebelum kompresi!");
+      return;
+    }
+
+    if (!user) {
+      showToastNotification("User tidak ditemukan!");
+      return;
+    }
+
+    // Try to get user ID from different possible fields
+    const userId = user.id || (user as any).user_id || (user as any)._id || String(user.email) || 'default';
+    
+    if (!userId) {
+      showToastNotification("Gagal menyimpan foto profil: User ID tidak ditemukan!");
+      return;
+    }
+
+    const storageKey = `profile_photo_${userId}`;
+
+    try {
+      // Show loading message
+      showToastNotification("Mengompresi foto...");
+
+      // Compress and resize image (max 600x600px, quality 0.7)
+      const compressedImage = await compressImage(file, 600, 600, 0.7);
+
+      // Check compressed size (should be less than 2MB after compression)
+      const compressedSize = compressedImage.length;
+      console.log(`Foto berhasil dikompresi: ${Math.round(file.size / 1024)}KB -> ${Math.round(compressedSize / 1024)}KB`);
+
+      // Note: compressImage already ensures size is less than 2MB, but double-check here
+      if (compressedSize > 2 * 1024 * 1024) {
+        showToastNotification(`Foto terlalu besar setelah kompresi (${Math.round(compressedSize / 1024)}KB). Silakan gunakan foto yang lebih kecil atau resolusi lebih rendah.`);
+        return;
+      }
+
+      // Try to save to localStorage
+      try {
+        setProfilePhoto(compressedImage);
+        localStorage.setItem(storageKey, compressedImage);
+        
+        // Dispatch custom event to notify other components (like Sidebar)
+        window.dispatchEvent(new CustomEvent('profilePhotoUpdated', { 
+          detail: { userId, photo: compressedImage } 
+        }));
+        
+        showToastNotification("Foto profil berhasil diubah!");
+      } catch (storageError: any) {
+        // If storage is full, show helpful error message
+        if (storageError.name === 'QuotaExceededError' || storageError.message?.includes('quota') || storageError.message?.includes('kuota')) {
+          console.error('Storage quota exceeded:', storageError);
+          
+          // Try to estimate storage usage
+          let totalSize = 0;
+          try {
+            const keys = Object.keys(localStorage);
+            keys.forEach(key => {
+              try {
+                const item = localStorage.getItem(key);
+                if (item) {
+                  totalSize += item.length;
+                }
+              } catch (e) {
+                // Ignore errors for individual items
+              }
+            });
+          } catch (e) {
+            // Ignore errors when calculating total size
+          }
+          
+          const totalSizeMB = totalSize > 0 ? (totalSize / (1024 * 1024)).toFixed(2) : 'tidak diketahui';
+          const photoSizeKB = Math.round(compressedSize / 1024);
+          
+          // Show detailed error message (limit message length)
+          const message = `Penyimpanan penuh (${totalSizeMB}MB). Foto: ${photoSizeKB}KB. Hapus data lama di Pengaturan atau gunakan foto lebih kecil.`;
+          showToastNotification(message);
+          
+        } else {
+          // Other errors
+          console.error('Error saving profile photo:', storageError);
+          const errorMessage = storageError instanceof Error ? storageError.message : 'Unknown error';
+          showToastNotification(`Gagal menyimpan foto profil: ${errorMessage}`);
+        }
+      }
+    } catch (error) {
+      console.error('Error compressing profile photo:', error);
+      showToastNotification("Gagal mengompresi foto profil: " + (error instanceof Error ? error.message : 'Unknown error'));
+    }
+  };
+
+  // Handle profile photo removal
+  const handleRemoveProfilePhoto = () => {
+    if (!user) {
+      showToastNotification("User tidak ditemukan!");
+      return;
+    }
+
+    // Try to get user ID from different possible fields
+    const userId = user.id || (user as any).user_id || (user as any)._id || String(user.email) || 'default';
+    
+    if (!userId) {
+      showToastNotification("Gagal menghapus foto profil: User ID tidak ditemukan!");
+      return;
+    }
+
+    const storageKey = `profile_photo_${userId}`;
+    
+    try {
+      setProfilePhoto(null);
+      localStorage.removeItem(storageKey);
+      
+      // Dispatch custom event to notify other components (like Sidebar)
+      window.dispatchEvent(new CustomEvent('profilePhotoUpdated', { 
+        detail: { userId, photo: null } 
+      }));
+      
+      showToastNotification("Foto profil berhasil dihapus!");
+    } catch (error) {
+      console.error('Error removing profile photo:', error);
+      showToastNotification("Gagal menghapus foto profil!");
+    }
+  };
+
   return (
     <div className="min-h-screen">
       {/* Toast Notification */}
@@ -96,52 +365,106 @@ const Settings = () => {
         </div>
       )}
 
-      <div className="max-w-6xl mx-auto">
+      <div className="max-w-6xl mx-auto px-2 sm:px-4">
         {/* Header Section */}
-        <div className="text-center mb-12">
-          <div className="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-yellow-400 to-yellow-500 rounded-3xl mb-6 shadow-lg">
-            <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="text-center mb-6 sm:mb-8 lg:mb-12">
+          <div className="inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-yellow-400 to-yellow-500 rounded-2xl sm:rounded-3xl mb-4 sm:mb-6 shadow-lg">
+            <svg className="w-8 h-8 sm:w-10 sm:h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
           </div>
-          <h1 className="text-4xl font-bold bg-gradient-to-r from-gray-900 via-blue-800 to-yellow-600 dark:from-white dark:via-blue-200 dark:to-yellow-400 bg-clip-text text-transparent mb-4">
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold bg-gradient-to-r from-gray-900 via-blue-800 to-yellow-600 dark:from-white dark:via-blue-200 dark:to-yellow-400 bg-clip-text text-transparent mb-3 sm:mb-4">
             Pengaturan
           </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
+          <p className="text-sm sm:text-base lg:text-lg text-gray-600 dark:text-gray-400 max-w-2xl mx-auto px-4">
             Kelola preferensi, tema, dan data aplikasi Anda dengan mudah
           </p>
         </div>
 
         {/* User Info */}
-        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-8 shadow-xl border border-white/20 dark:border-gray-700/50 mb-8">
-          <div className="flex items-center mb-6">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center mr-4">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-4 sm:p-6 lg:p-8 shadow-xl border border-white/20 dark:border-gray-700/50 mb-4 sm:mb-6 lg:mb-8">
+          <div className="flex items-center mb-4 sm:mb-6">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center mr-3 sm:mr-4 flex-shrink-0">
+              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
               </svg>
             </div>
-            <h2 className="text-2xl font-bold bg-gradient-to-r from-gray-900 to-blue-800 dark:from-white dark:to-blue-200 bg-clip-text text-transparent">
+            <h2 className="text-lg sm:text-xl lg:text-2xl font-bold bg-gradient-to-r from-gray-900 to-blue-800 dark:from-white dark:to-blue-200 bg-clip-text text-transparent">
               Informasi Pengguna
             </h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+          {/* Profile Photo Section */}
+          <div className="mb-8 pb-8 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex flex-col items-center space-y-4">
+              <div className="relative">
+                <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-blue-500 shadow-lg">
+                  {profilePhoto ? (
+                    <img 
+                      src={profilePhoto} 
+                      alt="Profile" 
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center">
+                      <svg className="w-16 h-16 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                      </svg>
+                    </div>
+                  )}
+                </div>
+                {profilePhoto && (
+                  <button
+                    onClick={handleRemoveProfilePhoto}
+                    className="absolute -top-2 -right-2 w-8 h-8 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center shadow-lg transition-all duration-200 hover:scale-110"
+                    title="Hapus foto profil"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-col items-center space-y-2">
+                <label className="cursor-pointer">
+                  <div className="px-6 py-3 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white rounded-xl transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl flex items-center space-x-2">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <span className="font-semibold">{profilePhoto ? 'Ganti Foto Profil' : 'Unggah Foto Profil'}</span>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleProfilePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+                <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
+                  Format: JPG, PNG, GIF (Maks. 10MB, akan dikompresi otomatis)
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             <div className="group">
-              <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">Nama</label>
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-700 dark:to-gray-600 p-4 rounded-xl border border-blue-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
-                <p className="text-gray-900 dark:text-white font-medium">{user?.name || "N/A"}</p>
+              <label className="block text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">Nama</label>
+              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-700 dark:to-gray-600 p-3 sm:p-4 rounded-xl border border-blue-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
+                <p className="text-sm sm:text-base text-gray-900 dark:text-white font-medium">{user?.name || "N/A"}</p>
               </div>
             </div>
             <div className="group">
-              <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">Email</label>
-              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-gray-700 dark:to-gray-600 p-4 rounded-xl border border-emerald-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
-                <p className="text-gray-900 dark:text-white font-medium">{user?.email || "N/A"}</p>
+              <label className="block text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">Email</label>
+              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-gray-700 dark:to-gray-600 p-3 sm:p-4 rounded-xl border border-emerald-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
+                <p className="text-sm sm:text-base text-gray-900 dark:text-white font-medium break-words">{user?.email || "N/A"}</p>
               </div>
             </div>
-            <div className="group">
-              <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">Role</label>
-              <div className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-gray-700 dark:to-gray-600 p-4 rounded-xl border border-purple-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
-                <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-gradient-to-r from-purple-500 to-pink-500 text-white capitalize">
+            <div className="group sm:col-span-2 lg:col-span-1">
+              <label className="block text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 mb-2 uppercase tracking-wide">Role</label>
+              <div className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-gray-700 dark:to-gray-600 p-3 sm:p-4 rounded-xl border border-purple-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
+                <span className="inline-flex items-center px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-medium bg-gradient-to-r from-purple-500 to-pink-500 text-white capitalize">
                   {user?.role || "N/A"}
                 </span>
               </div>
@@ -150,41 +473,41 @@ const Settings = () => {
         </div>
 
         {/* Theme Settings */}
-        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-8 shadow-xl border border-white/20 dark:border-gray-700/50 mb-8">
-          <div className="flex items-center mb-6">
-            <div className="w-12 h-12 bg-gradient-to-br from-yellow-400 to-yellow-500 rounded-xl flex items-center justify-center mr-4">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-4 sm:p-6 lg:p-8 shadow-xl border border-white/20 dark:border-gray-700/50 mb-4 sm:mb-6 lg:mb-8">
+          <div className="flex items-center mb-4 sm:mb-6">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-yellow-400 to-yellow-500 rounded-xl flex items-center justify-center mr-3 sm:mr-4 flex-shrink-0">
+              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zM21 5a2 2 0 00-2-2h-4a2 2 0 00-2 2v12a4 4 0 004 4h4a2 2 0 002-2V5z" />
               </svg>
             </div>
-            <h2 className="text-2xl font-bold bg-gradient-to-r from-gray-900 to-yellow-600 dark:from-white dark:to-yellow-400 bg-clip-text text-transparent">
+            <h2 className="text-lg sm:text-xl lg:text-2xl font-bold bg-gradient-to-r from-gray-900 to-yellow-600 dark:from-white dark:to-yellow-400 bg-clip-text text-transparent">
               Tema & Tampilan
             </h2>
           </div>
           
-          <div className="space-y-8">
+          <div className="space-y-6 sm:space-y-8">
             <div className="text-center">
-              <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">Mode Tampilan</h3>
-              <p className="text-gray-600 dark:text-gray-400 mb-6">Pilih tema yang sesuai dengan preferensi Anda</p>
+              <h3 className="text-lg sm:text-xl font-semibold text-gray-900 dark:text-white mb-2">Mode Tampilan</h3>
+              <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 mb-4 sm:mb-6">Pilih tema yang sesuai dengan preferensi Anda</p>
               
-              <div className="flex justify-center space-x-4">
+              <div className="flex flex-col sm:flex-row justify-center items-stretch sm:items-center gap-3 sm:gap-4">
                 <button
                   onClick={() => handleThemeChange('light')}
-                  className={`group relative overflow-hidden px-8 py-4 rounded-2xl transition-all duration-300 transform hover:scale-105 ${
+                  className={`group relative overflow-hidden px-6 sm:px-8 py-3 sm:py-4 rounded-2xl transition-all duration-300 transform hover:scale-105 ${
                     theme === 'light'
                       ? 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white shadow-2xl shadow-yellow-500/25'
                       : 'bg-white/80 dark:bg-gray-700/80 text-gray-700 dark:text-gray-300 hover:bg-yellow-50 dark:hover:bg-gray-600 border-2 border-gray-200 dark:border-gray-600'
                   }`}
                 >
-                  <div className="flex items-center space-x-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                  <div className="flex items-center justify-center space-x-2 sm:space-x-3">
+                    <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center ${
                       theme === 'light' ? 'bg-white/20' : 'bg-yellow-100 dark:bg-yellow-900/30'
                     }`}>
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
                       </svg>
                     </div>
-                    <span className="font-semibold">Terang</span>
+                    <span className="text-sm sm:text-base font-semibold">Terang</span>
                   </div>
                   {theme === 'light' && (
                     <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></div>
@@ -193,21 +516,21 @@ const Settings = () => {
                 
                 <button
                   onClick={() => handleThemeChange('dark')}
-                  className={`group relative overflow-hidden px-8 py-4 rounded-2xl transition-all duration-300 transform hover:scale-105 ${
+                  className={`group relative overflow-hidden px-6 sm:px-8 py-3 sm:py-4 rounded-2xl transition-all duration-300 transform hover:scale-105 ${
                     theme === 'dark'
                       ? 'bg-gradient-to-r from-indigo-600 to-purple-700 text-white shadow-2xl shadow-indigo-500/25'
                       : 'bg-white/80 dark:bg-gray-700/80 text-gray-700 dark:text-gray-300 hover:bg-indigo-50 dark:hover:bg-gray-600 border-2 border-gray-200 dark:border-gray-600'
                   }`}
                 >
-                  <div className="flex items-center space-x-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                  <div className="flex items-center justify-center space-x-2 sm:space-x-3">
+                    <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center ${
                       theme === 'dark' ? 'bg-white/20' : 'bg-indigo-100 dark:bg-indigo-900/30'
                     }`}>
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
                       </svg>
                     </div>
-                    <span className="font-semibold">Gelap</span>
+                    <span className="text-sm sm:text-base font-semibold">Gelap</span>
                   </div>
                   {theme === 'dark' && (
                     <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></div>
@@ -251,19 +574,19 @@ const Settings = () => {
         </div>
 
         {/* Data Management */}
-        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-8 shadow-xl border border-white/20 dark:border-gray-700/50 mb-8">
-          <div className="flex items-center mb-6">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center mr-4">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-4 sm:p-6 lg:p-8 shadow-xl border border-white/20 dark:border-gray-700/50 mb-4 sm:mb-6 lg:mb-8">
+          <div className="flex items-center mb-4 sm:mb-6">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center mr-3 sm:mr-4 flex-shrink-0">
+              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
               </svg>
             </div>
-            <h2 className="text-2xl font-bold bg-gradient-to-r from-gray-900 to-blue-800 dark:from-white dark:to-blue-200 bg-clip-text text-transparent">
+            <h2 className="text-lg sm:text-xl lg:text-2xl font-bold bg-gradient-to-r from-gray-900 to-blue-800 dark:from-white dark:to-blue-200 bg-clip-text text-transparent">
               Manajemen Data
             </h2>
           </div>
           
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             <div className="group">
               <button
                 onClick={handleExportData}
@@ -316,78 +639,6 @@ const Settings = () => {
                 </div>
               </button>
               <p className="text-sm text-gray-600 dark:text-gray-400 mt-3 text-center">Hapus semua data dengan konfirmasi</p>
-            </div>
-          </div>
-        </div>
-
-        {/* System Info */}
-        <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-8 shadow-xl border border-white/20 dark:border-gray-700/50">
-          <div className="flex items-center mb-6">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center mr-4">
-              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <h2 className="text-2xl font-bold bg-gradient-to-r from-gray-900 to-blue-800 dark:from-white dark:to-blue-200 bg-clip-text text-transparent">
-              Informasi Sistem
-            </h2>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="group">
-              <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-3 uppercase tracking-wide">Versi Aplikasi</label>
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-700 dark:to-gray-600 p-4 rounded-xl border border-blue-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-lg flex items-center justify-center">
-                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 4V2a1 1 0 011-1h8a1 1 0 011 1v2h3a1 1 0 011 1v14a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1h3z" />
-                    </svg>
-                  </div>
-                  <p className="text-gray-900 dark:text-white font-semibold">1.0.0</p>
-                </div>
-              </div>
-            </div>
-            
-            <div className="group">
-              <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-3 uppercase tracking-wide">Browser</label>
-              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-gray-700 dark:to-gray-600 p-4 rounded-xl border border-emerald-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-lg flex items-center justify-center">
-                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9v-9m0-9v9" />
-                    </svg>
-                  </div>
-                  <p className="text-gray-900 dark:text-white font-semibold">{navigator.userAgent.split(' ')[0]}</p>
-                </div>
-              </div>
-            </div>
-            
-            <div className="group">
-              <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-3 uppercase tracking-wide">Platform</label>
-              <div className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-gray-700 dark:to-gray-600 p-4 rounded-xl border border-purple-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-gradient-to-br from-purple-500 to-pink-600 rounded-lg flex items-center justify-center">
-                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                    </svg>
-                  </div>
-                  <p className="text-gray-900 dark:text-white font-semibold">{navigator.platform}</p>
-                </div>
-              </div>
-            </div>
-            
-            <div className="group">
-              <label className="block text-sm font-semibold text-gray-600 dark:text-gray-400 mb-3 uppercase tracking-wide">Bahasa</label>
-              <div className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-gray-700 dark:to-gray-600 p-4 rounded-xl border border-amber-100 dark:border-gray-600 group-hover:shadow-md transition-all duration-200">
-                <div className="flex items-center space-x-3">
-                  <div className="w-8 h-8 bg-gradient-to-br from-amber-500 to-orange-600 rounded-lg flex items-center justify-center">
-                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
-                    </svg>
-                  </div>
-                  <p className="text-gray-900 dark:text-white font-semibold">{navigator.language}</p>
-                </div>
-              </div>
             </div>
           </div>
         </div>

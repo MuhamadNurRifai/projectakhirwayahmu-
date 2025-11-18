@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/useAuth";
 import { useAppData } from "@/contexts/AppDataContext";
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
@@ -25,8 +24,7 @@ interface Stats {
 
 const Dashboard = () => {
   const { clients, projects, tasks } = useAppData();
-  const navigate = useNavigate();
-  const { logout, user } = useAuth() as any;
+  const { user } = useAuth() as any;
 
 
   const chartData = useMemo(
@@ -83,73 +81,54 @@ const Dashboard = () => {
     return { active, completed, overdue } as any;
   }, [tasks]);
 
-  const handleLogout = async () => {
-    await logout();
-    navigate("/login");
-  };
-
   return (
-    <div className="space-y-8">
+    <div className="space-y-4 sm:space-y-6 lg:space-y-8">
       {/* Header */}
-      <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-4 sm:gap-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
-          <div className="flex items-center space-x-3">
-            <div className="w-12 h-12 bg-gradient-to-br from-white to-blue-100  rounded-2xl flex items-center justify-center shadow-lg">
-              <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-white to-blue-100 rounded-xl sm:rounded-2xl flex items-center justify-center shadow-lg flex-shrink-0">
+              <svg className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2H5a2 2 0 00-2-2z" />
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5a2 2 0 012-2h4a2 2 0 012 2v6H8V5z" />
               </svg>
             </div>
             <div>
-              <h2 className="text-3xl font-bold bg-black dark:from-white dark:via-blue-200 dark:to-yellow-400 bg-clip-text text-transparent">
+              <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold bg-black dark:from-white dark:via-blue-200 dark:to-yellow-400 bg-clip-text text-transparent">
                 Dashboard Overview
               </h2>
-              <p className="text-gray-600 dark:text-gray-400">Ringkasan lengkap data sistem Anda</p>
+              <p className="text-xs sm:text-sm lg:text-base text-gray-600 dark:text-gray-400 hidden sm:block">Ringkasan lengkap data sistem Anda</p>
             </div>
           </div>
         </div>
-        <button
-          onClick={handleLogout}
-          className="group inline-flex items-center gap-3 rounded-2xl bg-gradient-to-r from-blue-500 to-blue-600 px-6 py-3 text-sm font-semibold text-white transition-all duration-200 hover:from-blue-600 hover:to-blue-700 hover:scale-105 shadow-lg hover:shadow-xl hover:shadow-blue-500/25"
-        >
-          <svg className="w-4 h-4 group-hover:rotate-12 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-          </svg>
-          Logout
-        </button>
+        <TopQuickActions />
       </div>
-
-   
-
-      {/* Quick Actions */}
-      <TopQuickActions />
-
 
       {/* Grid Utama */}
       {user && (user.role === 'admin' || user.role === 'customer_service') ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+          <div className="space-y-4 sm:space-y-6">
             <TotalDataCard />
             <ProgressProject projects={projectProgress} />
             <CompanyFactsChart data={companyFacts} />
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-4 sm:space-y-6">
             <TaskStatusCard />
             <StatisticsChart stats={taskStats} />
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-4 sm:space-y-6">
             <ClientStatusCard />
-            <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-8 shadow-xl border border-white/20 dark:border-gray-700/50">
-              <div className="flex items-center mb-6">
-                <div className="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center mr-3">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-2xl p-4 sm:p-6 lg:p-8 shadow-xl border border-white/20 dark:border-gray-700/50">
+              <div className="flex items-center mb-4 sm:mb-6">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center mr-2 sm:mr-3 flex-shrink-0">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
                   </svg>
                 </div>
-                <h3 className="text-xl font-bold bg-gradient-to-r from-gray-900 to-indigo-800 dark:from-white dark:to-indigo-200 bg-clip-text text-transparent">
+                <h3 className="text-lg sm:text-xl font-bold bg-gradient-to-r from-gray-900 to-indigo-800 dark:from-white dark:to-indigo-200 bg-clip-text text-transparent">
                   Project Overview
                 </h3>
               </div>
@@ -160,11 +139,12 @@ const Dashboard = () => {
                     plugins: {
                       legend: {
                         position: 'bottom',
-                        labels: { usePointStyle: true, padding: 20, font: { size: 12, weight: 500 } }
+                        labels: { usePointStyle: true, padding: 15, font: { size: 11, weight: 500 } }
                       }
                     },
                     cutout: '60%',
-                    maintainAspectRatio: true
+                    maintainAspectRatio: true,
+                    responsive: true
                   }}
                 />
               </div>
@@ -173,7 +153,7 @@ const Dashboard = () => {
         </div>
       ) : (
         // Dashboard untuk user biasa: hanya Task Status + Statistik di baris pertama
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
           <TaskStatusCard />
           <StatisticsChart stats={taskStats} />
         </div>

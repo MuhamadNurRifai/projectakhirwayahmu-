@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import axios from '@/services/axios';
 import { useNavigate } from 'react-router-dom';
 
@@ -16,7 +16,49 @@ const UserList = () => {
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [profilePhotos, setProfilePhotos] = useState<Record<number, string>>({});
   const navigate = useNavigate();
+
+  // Helper function to get profile photo from localStorage
+  const getProfilePhoto = (userId: number): string | null => {
+    const storageKey = `profile_photo_${userId}`;
+    return localStorage.getItem(storageKey);
+  };
+
+  // Load all profile photos
+  const loadProfilePhotos = useCallback(() => {
+    const photos: Record<number, string> = {};
+    users.forEach((user) => {
+      const photo = getProfilePhoto(user.id);
+      if (photo) {
+        photos[user.id] = photo;
+      }
+    });
+    setProfilePhotos(photos);
+  }, [users]);
+
+  // Listen for profile photo updates
+  useEffect(() => {
+    const handleProfilePhotoUpdate = () => {
+      loadProfilePhotos();
+    };
+
+    window.addEventListener('profilePhotoUpdated', handleProfilePhotoUpdate);
+    
+    // Listen for storage changes (cross-tab updates)
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key && e.key.startsWith('profile_photo_')) {
+        handleProfilePhotoUpdate();
+      }
+    };
+    
+    window.addEventListener('storage', handleStorageChange);
+
+    return () => {
+      window.removeEventListener('profilePhotoUpdated', handleProfilePhotoUpdate);
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, [loadProfilePhotos]);
 
   const fetchUsers = async () => {
     try {
@@ -46,6 +88,13 @@ const UserList = () => {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  // Load profile photos when users change
+  useEffect(() => {
+    if (users.length > 0) {
+      loadProfilePhotos();
+    }
+  }, [users]);
 
   const filteredUsers = Array.isArray(users) ? users.filter(user => {
     const matchesSearch = user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -102,35 +151,36 @@ const UserList = () => {
   }
 
   return (
-    <div className="p-6">
+    <div className="p-2 sm:p-4 lg:p-6">
       <div className="bg-white rounded-lg shadow-md">
-        <div className="px-6 py-4 border-b border-gray-200">
-          <div className="flex justify-between items-center">
-            <h1 className="text-2xl font-bold text-gray-800">Manajemen User</h1>
+        <div className="px-3 sm:px-4 lg:px-6 py-3 sm:py-4 border-b border-gray-200">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 sm:gap-4">
+            <h1 className="text-lg sm:text-xl lg:text-2xl font-bold text-gray-800">Manajemen User</h1>
             <button
               onClick={() => navigate('/users/create')}
-              className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 active:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 active:text-white hover:text-white transition-colors duration-200"
+              className="bg-blue-600 text-white px-3 sm:px-4 py-2 rounded-md hover:bg-blue-700 active:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 active:text-white hover:text-white transition-colors duration-200 text-sm sm:text-base flex items-center justify-center space-x-1 sm:space-x-2"
             >
-              + Tambah User
+              <span>+</span>
+              <span>Tambah User</span>
             </button>
           </div>
         </div>
 
-        <div className="p-6">
+        <div className="p-3 sm:p-4 lg:p-6">
           {/* Search and Filter */}
-          <div className="mb-6 flex flex-col sm:flex-row gap-4">
+          <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row gap-3 sm:gap-4">
             <div className="flex-1">
               <input
                 type="text"
                 placeholder="Cari berdasarkan nama atau email..."
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder-gray-500"
+                className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder-gray-500"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
             <div className="sm:w-48">
               <select
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
+                className="w-full px-3 py-2 text-sm sm:text-base border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
               >
@@ -144,73 +194,104 @@ const UserList = () => {
           </div>
 
           {/* Users Table */}
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    User
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Role
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Tanggal Dibuat
-                  </th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Aksi
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {filteredUsers.length === 0 ? (
+          <div className="overflow-x-auto -mx-2 sm:mx-0">
+            <div className="inline-block min-w-full align-middle">
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
                   <tr>
-                    <td colSpan={4} className="px-6 py-4 text-center text-gray-500">
-                      {searchTerm || roleFilter ? 'Tidak ada user yang sesuai dengan filter' : 'Belum ada user'}
-                    </td>
+                    <th className="px-3 sm:px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      User
+                    </th>
+                    <th className="px-3 sm:px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden sm:table-cell">
+                      Role
+                    </th>
+                    <th className="px-3 sm:px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">
+                      Tanggal Dibuat
+                    </th>
+                    <th className="px-3 sm:px-4 lg:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Aksi
+                    </th>
                   </tr>
-                ) : (
-                  filteredUsers.map((user) => (
-                    <tr key={user.id} className="hover:bg-gray-50">
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div>
-                          <div className="text-sm font-medium text-gray-900">{user.name}</div>
-                          <div className="text-sm text-gray-500">{user.email}</div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getRoleBadgeColor(user.role)}`}>
-                          {getRoleLabel(user.role)}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {new Date(user.created_at).toLocaleDateString('id-ID')}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                        <div className="flex justify-end space-x-2">
-                          <button
-                            onClick={() => navigate(`/users/${user.id}/edit`)}
-                            className="text-blue-600 hover:text-blue-900 active:text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded px-2 py-1 transition-colors duration-200"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => deleteUser(user.id)}
-                            className="text-red-600 hover:text-red-900 active:text-red-800 focus:outline-none focus:ring-2 focus:ring-red-500 rounded px-2 py-1 transition-colors duration-200"
-                          >
-                            Hapus
-                          </button>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-4 sm:px-6 py-8 sm:py-12 text-center text-gray-500">
+                        <div className="flex flex-col items-center space-y-2">
+                          <p className="text-sm sm:text-base">{searchTerm || roleFilter ? 'Tidak ada user yang sesuai dengan filter' : 'Belum ada user'}</p>
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : (
+                    filteredUsers.map((user) => {
+                      const profilePhoto = profilePhotos[user.id] || getProfilePhoto(user.id);
+                      return (
+                        <tr key={user.id} className="hover:bg-gray-50">
+                          <td className="px-3 sm:px-4 lg:px-6 py-3 sm:py-4">
+                            <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
+                              <div className="flex-shrink-0">
+                                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 border-gray-200 flex items-center justify-center bg-gray-100">
+                                  {profilePhoto ? (
+                                    <img 
+                                      src={profilePhoto} 
+                                      alt={user.name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center">
+                                      <svg className="w-4 h-4 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                                      </svg>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs sm:text-sm font-medium text-gray-900 truncate">{user.name}</div>
+                                <div className="text-xs sm:text-sm text-gray-500 truncate">{user.email}</div>
+                                <div className="sm:hidden mt-1">
+                                  <span className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-full ${getRoleBadgeColor(user.role)}`}>
+                                    {getRoleLabel(user.role)}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        <td className="px-3 sm:px-4 lg:px-6 py-3 sm:py-4 whitespace-nowrap hidden sm:table-cell">
+                          <span className={`inline-flex px-2 sm:px-3 py-1 text-xs font-semibold rounded-full ${getRoleBadgeColor(user.role)}`}>
+                            {getRoleLabel(user.role)}
+                          </span>
+                        </td>
+                        <td className="px-3 sm:px-4 lg:px-6 py-3 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-500 hidden md:table-cell">
+                          {new Date(user.created_at).toLocaleDateString('id-ID')}
+                        </td>
+                        <td className="px-3 sm:px-4 lg:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-xs sm:text-sm font-medium">
+                          <div className="flex justify-end space-x-1 sm:space-x-2">
+                            <button
+                              onClick={() => navigate(`/users/${user.id}/edit`)}
+                              className="text-blue-600 hover:text-blue-900 active:text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded px-1.5 sm:px-2 py-1 transition-colors duration-200 text-xs sm:text-sm"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => deleteUser(user.id)}
+                              className="text-red-600 hover:text-red-900 active:text-red-800 focus:outline-none focus:ring-2 focus:ring-red-500 rounded px-1.5 sm:px-2 py-1 transition-colors duration-200 text-xs sm:text-sm"
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Summary */}
-          <div className="mt-4 text-sm text-gray-500">
+          <div className="mt-4 text-xs sm:text-sm text-gray-500 text-center sm:text-left">
             Menampilkan {filteredUsers.length} dari {Array.isArray(users) ? users.length : 0} user
           </div>
         </div>
